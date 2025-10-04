@@ -83,6 +83,15 @@ Focus on **core private order book functionality** - users can submit encrypted 
 - **Demo Ready**: Working devnet deployment with sample trades
 
 ## **Production-Level Improvements (Post-MVP)**
+- [ ] **Price Collar Protection for Market Orders**
+  - Add max_price field for market buy orders (won't pay more than X)
+  - Add min_price field for market sell orders (won't accept less than Y)
+  - Integrate Pyth oracle for reference pricing
+  - Set default collar at ±5% from Pyth reference price
+  - Allow users to customize collar width
+  - Reject market orders if no fills within collar range
+  - Add slippage protection warnings
+
 - [ ] **Advanced Order Matching Algorithm**
   - Implement price-time priority (FIFO at same price level)
   - Add pro-rata allocation for large orders at same price
