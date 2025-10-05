@@ -408,10 +408,6 @@ pub mod conf_hide {
         let cpi_program = ctx.accounts.token_program.to_account_info();
         let cpi_ctx = CpiContext::new(cpi_program, cpi_accounts);
 
-        let quote_amount = trade_price
-            .checked_mul(trade_quantity)
-            .ok_or(ErrorCode::MathOverflow)?;
-
         token::transfer(cpi_ctx, quote_amount)?;
 
         // Transfer base tokens from seller to buyer

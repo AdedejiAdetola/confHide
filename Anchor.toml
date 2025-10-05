@@ -16,7 +16,7 @@ url = "https://api.apr.dev"
 
 [provider]
 cluster = "localnet"
-# cluster = "https://devnet.helius-rpc.com/?api-key=7a7f0ff8-ed33-47f4-be16-b83f362d2554"
+# cluster = "https://devnet.helius-rpc.com/?api-key=7a7f0ff8-ed33-47f4-be16-b83f362d25"
 wallet = "~/.config/solana/id.json"
 
 [scripts]

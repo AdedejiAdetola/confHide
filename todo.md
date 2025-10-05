@@ -109,6 +109,23 @@ Focus on **core private order book functionality** - users can submit encrypted 
   - Batch processing for high-volume periods
   - Multi-level order book with price levels
 
+- [ ] **Dynamic Order Capacity (Advanced - Post-MVP)**
+  - **Challenge**: Current fixed arrays `[Order; 100]` limit scalability
+  - **Research Options**:
+    - Option A: Oblivious data structures (ORAM, oblivious sorting networks)
+    - Option B: Hybrid model (public indices, private prices/traders)
+    - Option C: Stay with fixed arrays but monitor usage metrics
+  - **Recommendation**: Start with Option C, implement A or B only if hitting limits
+  - **Implementation considerations**:
+    - MPC circuits require constant-time execution (no dynamic branching)
+    - Traditional trees (red-black, AVL) incompatible with encrypted circuits
+    - Trade-off between capacity, performance, and circuit complexity
+  - **Metrics to track**:
+    - Average orders per side
+    - Peak order book depth
+    - Frequency of "order book full" errors
+    - MPC compilation time vs order capacity
+
 - [ ] **Risk Management**
   - Position limits per trader
   - Circuit breakers for extreme price movements
@@ -169,3 +186,11 @@ pub fn match_orders(book: Enc<Mxe, OrderBook>) -> (Vec<Trade>, Enc<Mxe, OrderBoo
 ```
 
 This streamlined approach focuses on proving the core innovation - **private order matching with public settlement** - which is the fundamental breakthrough needed for MEV-protected trading.
+
+
+Essential additions for confHide:
+  1. Token vault system - Hold user deposits in escrow
+  2. Event-based settlement - Decouple matching from token transfers
+  3. Better self-trade logic - Skip and continue instead of marking filled
+  4. Order expiration - Prevent stale orders accumulating
+  5. Dynamic order capacity - Tree-based structure if you need >100 orders

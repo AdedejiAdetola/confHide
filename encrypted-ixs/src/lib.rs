@@ -204,19 +204,23 @@ mod circuits {
 
     /// Find the index of the sell order with the lowest price (best for buyers)
     /// Uses price-time priority: best price first, then earliest timestamp
+    /// Excludes orders from excluded_trader_id (for self-trade prevention)
     fn find_best_sell(
         sell_orders: &[Order; 100],
         sell_count: u8,
         sell_filled: &[bool; 100],
+        excluded_trader_id: u128,
     ) -> (u8, u64) {
         let mut best_idx = 255u8; // sentinel value meaning "not found"
         let mut best_price = u64::MAX;
         let mut best_timestamp = u64::MAX;
 
         for i in 0..100 {
+            let is_not_self_trade = sell_orders[i as usize].trader_id != excluded_trader_id;
             let is_available = i < sell_count &&
                              !sell_filled[i as usize] &&
-                             sell_orders[i as usize].quantity > 0;
+                             sell_orders[i as usize].quantity > 0 &&
+                             is_not_self_trade;
 
             if is_available {
                 let current_price = sell_orders[i as usize].price;
@@ -239,19 +243,23 @@ mod circuits {
 
     /// Find the index of the buy order with the highest price (best for sellers)
     /// Uses price-time priority: best price first, then earliest timestamp
+    /// Excludes orders from excluded_trader_id (for self-trade prevention)
     fn find_best_buy(
         buy_orders: &[Order; 100],
         buy_count: u8,
         buy_filled: &[bool; 100],
+        excluded_trader_id: u128,
     ) -> (u8, u64) {
         let mut best_idx = 255u8; // sentinel value meaning "not found"
         let mut best_price = 0u64;
         let mut best_timestamp = u64::MAX;
 
         for i in 0..100 {
+            let is_not_self_trade = buy_orders[i as usize].trader_id != excluded_trader_id;
             let is_available = i < buy_count &&
                              !buy_filled[i as usize] &&
-                             buy_orders[i as usize].quantity > 0;
+                             buy_orders[i as usize].quantity > 0 &&
+                             is_not_self_trade;
 
             if is_available {
                 let current_price = buy_orders[i as usize].price;
@@ -337,11 +345,12 @@ mod circuits {
                         let can_continue = buy_order.quantity > 0 && trade_count < 20;
 
                         if can_continue {
-                            // Find the best (lowest) priced sell order
+                            // Find the best (lowest) priced sell order, excluding self-trades
                             let (best_sell_idx, best_price) = find_best_sell(
                                 &book.sell_orders,
                                 book.sell_count,
                                 &sell_filled,
+                                buy_order.trader_id, // exclude same trader for self-trade prevention
                             );
 
                             // Check if a valid sell was found
@@ -350,46 +359,37 @@ mod circuits {
                             if found_match {
                                 let mut sell_order = book.sell_orders[best_sell_idx as usize];
 
-                                // Self-trade prevention: skip if same trader
-                                let is_self_trade = buy_order.trader_id == sell_order.trader_id;
-
-                                if !is_self_trade {
-                                    // Execute trade at the best available price
-                                    let trade_quantity = if buy_order.quantity < sell_order.quantity {
-                                        buy_order.quantity
-                                    } else {
-                                        sell_order.quantity
-                                    };
-
-                                    trades[trade_count as usize] = Trade {
-                                        buyer_id: buy_order.trader_id,
-                                        seller_id: sell_order.trader_id,
-                                        price: best_price,
-                                        quantity: trade_quantity,
-                                        timestamp,
-                                    };
-                                    trade_count += 1;
-
-                                    // Update quantities
-                                    buy_order.quantity -= trade_quantity;
-                                    sell_order.quantity -= trade_quantity;
-
-                                    // Mark as filled if quantity reaches zero
-                                    if buy_order.quantity == 0 {
-                                        buy_filled[buy_idx as usize] = true;
-                                    }
-                                    if sell_order.quantity == 0 {
-                                        sell_filled[best_sell_idx as usize] = true;
-                                    }
-
-                                    // Write back updated orders
-                                    book.buy_orders[buy_idx as usize] = buy_order;
-                                    book.sell_orders[best_sell_idx as usize] = sell_order;
+                                // Execute trade (self-trades already filtered out by find_best_sell)
+                                let trade_quantity = if buy_order.quantity < sell_order.quantity {
+                                    buy_order.quantity
                                 } else {
-                                    // Self-trade detected, mark this sell as temporarily unavailable
-                                    // by marking it filled (will be compacted later)
+                                    sell_order.quantity
+                                };
+
+                                trades[trade_count as usize] = Trade {
+                                    buyer_id: buy_order.trader_id,
+                                    seller_id: sell_order.trader_id,
+                                    price: best_price,
+                                    quantity: trade_quantity,
+                                    timestamp,
+                                };
+                                trade_count += 1;
+
+                                // Update quantities
+                                buy_order.quantity -= trade_quantity;
+                                sell_order.quantity -= trade_quantity;
+
+                                // Mark as filled if quantity reaches zero
+                                if buy_order.quantity == 0 {
+                                    buy_filled[buy_idx as usize] = true;
+                                }
+                                if sell_order.quantity == 0 {
                                     sell_filled[best_sell_idx as usize] = true;
                                 }
+
+                                // Write back updated orders
+                                book.buy_orders[buy_idx as usize] = buy_order;
+                                book.sell_orders[best_sell_idx as usize] = sell_order;
                             }
                         }
                     }
@@ -412,11 +412,12 @@ mod circuits {
                         let can_continue = sell_order.quantity > 0 && trade_count < 20;
 
                         if can_continue {
-                            // Find the best (highest) priced buy order
+                            // Find the best (highest) priced buy order, excluding self-trades
                             let (best_buy_idx, best_price) = find_best_buy(
                                 &book.buy_orders,
                                 book.buy_count,
                                 &buy_filled,
+                                sell_order.trader_id, // exclude same trader for self-trade prevention
                             );
 
                             // Check if a valid buy was found
@@ -425,45 +426,37 @@ mod circuits {
                             if found_match {
                                 let mut buy_order = book.buy_orders[best_buy_idx as usize];
 
-                                // Self-trade prevention: skip if same trader
-                                let is_self_trade = sell_order.trader_id == buy_order.trader_id;
-
-                                if !is_self_trade {
-                                    // Execute trade at the best available price
-                                    let trade_quantity = if sell_order.quantity < buy_order.quantity {
-                                        sell_order.quantity
-                                    } else {
-                                        buy_order.quantity
-                                    };
-
-                                    trades[trade_count as usize] = Trade {
-                                        buyer_id: buy_order.trader_id,
-                                        seller_id: sell_order.trader_id,
-                                        price: best_price,
-                                        quantity: trade_quantity,
-                                        timestamp,
-                                    };
-                                    trade_count += 1;
-
-                                    // Update quantities
-                                    sell_order.quantity -= trade_quantity;
-                                    buy_order.quantity -= trade_quantity;
-
-                                    // Mark as filled if quantity reaches zero
-                                    if sell_order.quantity == 0 {
-                                        sell_filled[sell_idx as usize] = true;
-                                    }
-                                    if buy_order.quantity == 0 {
-                                        buy_filled[best_buy_idx as usize] = true;
-                                    }
-
-                                    // Write back updated orders
-                                    book.sell_orders[sell_idx as usize] = sell_order;
-                                    book.buy_orders[best_buy_idx as usize] = buy_order;
+                                // Execute trade (self-trades already filtered out by find_best_buy)
+                                let trade_quantity = if sell_order.quantity < buy_order.quantity {
+                                    sell_order.quantity
                                 } else {
-                                    // Self-trade detected, mark this buy as temporarily unavailable
+                                    buy_order.quantity
+                                };
+
+                                trades[trade_count as usize] = Trade {
+                                    buyer_id: buy_order.trader_id,
+                                    seller_id: sell_order.trader_id,
+                                    price: best_price,
+                                    quantity: trade_quantity,
+                                    timestamp,
+                                };
+                                trade_count += 1;
+
+                                // Update quantities
+                                sell_order.quantity -= trade_quantity;
+                                buy_order.quantity -= trade_quantity;
+
+                                // Mark as filled if quantity reaches zero
+                                if sell_order.quantity == 0 {
+                                    sell_filled[sell_idx as usize] = true;
+                                }
+                                if buy_order.quantity == 0 {
                                     buy_filled[best_buy_idx as usize] = true;
                                 }
+
+                                // Write back updated orders
+                                book.sell_orders[sell_idx as usize] = sell_order;
+                                book.buy_orders[best_buy_idx as usize] = buy_order;
                             }
                         }
                     }
@@ -493,9 +486,11 @@ mod circuits {
                             let mut best_price = u64::MAX;
 
                             for i in 0..100 {
+                                let is_not_self_trade = book.sell_orders[i as usize].trader_id != buy_order.trader_id;
                                 let is_available = i < book.sell_count &&
                                                  !sell_filled[i as usize] &&
-                                                 book.sell_orders[i as usize].quantity > 0;
+                                                 book.sell_orders[i as usize].quantity > 0 &&
+                                                 is_not_self_trade; // self-trade prevention
 
                                 if is_available {
                                     let sell_order = book.sell_orders[i as usize];
@@ -520,45 +515,38 @@ mod circuits {
                             if found_match {
                                 let mut sell_order = book.sell_orders[best_sell_idx as usize];
 
-                                // Self-trade prevention: skip if same trader
-                                let is_self_trade = buy_order.trader_id == sell_order.trader_id;
-
-                                if !is_self_trade {
-                                    let trade_quantity = if buy_order.quantity < sell_order.quantity {
-                                        buy_order.quantity
-                                    } else {
-                                        sell_order.quantity
-                                    };
-
-                                    // Use sell price (price improvement for buyer)
-                                    trades[trade_count as usize] = Trade {
-                                        buyer_id: buy_order.trader_id,
-                                        seller_id: sell_order.trader_id,
-                                        price: best_price,
-                                        quantity: trade_quantity,
-                                        timestamp,
-                                    };
-                                    trade_count += 1;
-
-                                    // Update quantities
-                                    buy_order.quantity -= trade_quantity;
-                                    sell_order.quantity -= trade_quantity;
-
-                                    // Mark as filled if quantity reaches zero
-                                    if buy_order.quantity == 0 {
-                                        buy_filled[buy_idx as usize] = true;
-                                    }
-                                    if sell_order.quantity == 0 {
-                                        sell_filled[best_sell_idx as usize] = true;
-                                    }
-
-                                    // Write back updated orders
-                                    book.buy_orders[buy_idx as usize] = buy_order;
-                                    book.sell_orders[best_sell_idx as usize] = sell_order;
+                                // Execute trade (self-trades already filtered out)
+                                let trade_quantity = if buy_order.quantity < sell_order.quantity {
+                                    buy_order.quantity
                                 } else {
-                                    // Self-trade detected, mark this sell as temporarily unavailable
+                                    sell_order.quantity
+                                };
+
+                                // Use sell price (price improvement for buyer)
+                                trades[trade_count as usize] = Trade {
+                                    buyer_id: buy_order.trader_id,
+                                    seller_id: sell_order.trader_id,
+                                    price: best_price,
+                                    quantity: trade_quantity,
+                                    timestamp,
+                                };
+                                trade_count += 1;
+
+                                // Update quantities
+                                buy_order.quantity -= trade_quantity;
+                                sell_order.quantity -= trade_quantity;
+
+                                // Mark as filled if quantity reaches zero
+                                if buy_order.quantity == 0 {
+                                    buy_filled[buy_idx as usize] = true;
+                                }
+                                if sell_order.quantity == 0 {
                                     sell_filled[best_sell_idx as usize] = true;
                                 }
+
+                                // Write back updated orders
+                                book.buy_orders[buy_idx as usize] = buy_order;
+                                book.sell_orders[best_sell_idx as usize] = sell_order;
                             }
                         }
                     }
