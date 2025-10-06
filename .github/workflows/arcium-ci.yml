@@ -1,0 +1,66 @@
+name: Arcium CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-arcium:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Arcium
+        uses: arcium-hq/setup-arcium@v0.3.0
+        with:
+          runner-arch-os: x86_64_linux
+
+      - name: Verify tools
+        run: |
+          node -v
+          solana --version
+          anchor --version
+          arcup --version
+          arcium --version
+        shell: bash
+
+      - name: Cache node_modules
+        uses: actions/cache@v4
+        id: cache-node-modules
+        with:
+          path: |
+            node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('**/yarn.lock') }}
+
+      - name: Install dependencies
+        run: yarn
+        shell: bash
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+
+      - name: Cache cargo target
+        uses: actions/cache@v4
+        id: cache-cargo-target
+        with:
+          path: |
+            target
+          key: cargo-target-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Cache encrypted-ixs artifacts
+        uses: actions/cache@v4
+        id: cache-encrypted-ixs
+        with:
+          path: |
+            build
+            artifacts/circuit_hash.txt
+          key: encrypted-ixs-${{ runner.os }}-${{ hashFiles('encrypted-ixs/**') }}
+
+      - name: Build Arcium project
+        run: arcium build
+        shell: bash
+        if: steps.cache-encrypted-ixs.outputs.cache-hit != 'true' && steps.cache-cargo-target.outputs.cache-hit != 'true'
+
+      - name: Test Arcium project
+        run: arcium test
+        shell: bash
