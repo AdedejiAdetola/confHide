@@ -8,6 +8,7 @@ on:
 jobs:
   test-arcium:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -57,10 +58,11 @@ jobs:
           key: encrypted-ixs-${{ runner.os }}-${{ hashFiles('encrypted-ixs/**') }}
 
       - name: Build Arcium project
-        run: arcium build
+        run: timeout 30m arcium build
         shell: bash
-        if: steps.cache-encrypted-ixs.outputs.cache-hit != 'true' && steps.cache-cargo-target.outputs.cache-hit != 'true'
+        timeout-minutes: 35
 
       - name: Test Arcium project
-        run: arcium test
+        run: timeout 20m arcium test
         shell: bash
+        timeout-minutes: 30
