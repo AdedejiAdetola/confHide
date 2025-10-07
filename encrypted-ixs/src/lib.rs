@@ -19,9 +19,9 @@ mod circuits {
     }
 
     pub struct OrderBook {
-        pub buy_orders: [Order; 10],
+        pub buy_orders: [Order; 25],
         pub buy_count: u8,
-        pub sell_orders: [Order; 10],
+        pub sell_orders: [Order; 25],
         pub sell_count: u8,
         pub next_order_id: u128,
     }
@@ -80,16 +80,16 @@ mod circuits {
     impl OrderBook {
         pub fn new() -> Self {
             OrderBook {
-                buy_orders: [Order::new(); 10],
+                buy_orders: [Order::new(); 25],
                 buy_count: 0,
-                sell_orders: [Order::new(); 10],
+                sell_orders: [Order::new(); 25],
                 sell_count: 0,
                 next_order_id: 1,
             }
         }
 
         fn add_buy_order(&mut self, mut order: Order) -> bool {
-            let can_add = self.buy_count < 10;
+            let can_add = self.buy_count < 25;
             if can_add {
                 order.order_id = self.next_order_id;
                 self.next_order_id += 1;
@@ -101,7 +101,7 @@ mod circuits {
         }
 
         fn add_sell_order(&mut self, mut order: Order) -> bool {
-            let can_add = self.sell_count < 10;
+            let can_add = self.sell_count < 25;
             if can_add {
                 order.order_id = self.next_order_id;
                 self.next_order_id += 1;
@@ -117,14 +117,14 @@ mod circuits {
 
             // Try to find and remove the order from buy orders
             // Must use constant loop bounds for MPC compilation
-            for i in 0..10 {
+            for i in 0..25 {
                 let idx = i as usize;
                 let order_exists = i < self.buy_count;
                 let is_target = self.buy_orders[idx].order_id == order_id && self.buy_orders[idx].trader_id == trader_id;
 
                 if order_exists && is_target && !found {
                     // Shift remaining orders left to fill the gap
-                    for j in i..9 {
+                    for j in i..24 {
                         let j_idx = j as usize;
                         self.buy_orders[j_idx] = self.buy_orders[j_idx + 1];
                     }
@@ -134,14 +134,14 @@ mod circuits {
             }
 
             // Try to find and remove the order from sell orders if not found in buy orders
-            for i in 0..10 {
+            for i in 0..25 {
                 let idx = i as usize;
                 let order_exists = i < self.sell_count;
                 let is_target = self.sell_orders[idx].order_id == order_id && self.sell_orders[idx].trader_id == trader_id;
 
                 if order_exists && is_target && !found {
                     // Shift remaining orders left to fill the gap
-                    for j in i..9 {
+                    for j in i..24 {
                         let j_idx = j as usize;
                         self.sell_orders[j_idx] = self.sell_orders[j_idx + 1];
                     }
@@ -163,11 +163,26 @@ mod circuits {
 
     #[instruction]
     pub fn submit_order(
-        order_ctxt: Enc<Shared, Order>,
+        price: Enc<Shared, u64>,
+        quantity: Enc<Shared, u64>,
+        side: Enc<Shared, bool>,
+        order_type: Enc<Shared, bool>,
+        trader_id: Enc<Shared, u128>,
+        timestamp: u64,
         book_ctxt: Enc<Mxe, OrderBook>,
     ) -> Enc<Mxe, OrderBook> {
-        let order = order_ctxt.to_arcis();
         let mut book = book_ctxt.to_arcis();
+
+        // Construct order from individual encrypted fields
+        let order = Order {
+            order_id: 0, // Will be set by add_buy_order/add_sell_order
+            price: price.to_arcis(),
+            quantity: quantity.to_arcis(),
+            side: side.to_arcis(),
+            order_type: order_type.to_arcis(),
+            trader_id: trader_id.to_arcis(),
+            timestamp,
+        };
 
         // Validate minimum order size to prevent spam
         // Note: In production, this check happens inside MPC, so it remains private
@@ -206,16 +221,16 @@ mod circuits {
     /// Uses price-time priority: best price first, then earliest timestamp
     /// Excludes orders from excluded_trader_id (for self-trade prevention)
     fn find_best_sell(
-        sell_orders: &[Order; 10],
+        sell_orders: &[Order; 25],
         sell_count: u8,
-        sell_filled: &[bool; 10],
+        sell_filled: &[bool; 25],
         excluded_trader_id: u128,
     ) -> (u8, u64) {
         let mut best_idx = 255u8; // sentinel value meaning "not found"
         let mut best_price = u64::MAX;
         let mut best_timestamp = u64::MAX;
 
-        for i in 0..10 {
+        for i in 0..25 {
             let is_not_self_trade = sell_orders[i as usize].trader_id != excluded_trader_id;
             let is_available = i < sell_count &&
                              !sell_filled[i as usize] &&
@@ -245,16 +260,16 @@ mod circuits {
     /// Uses price-time priority: best price first, then earliest timestamp
     /// Excludes orders from excluded_trader_id (for self-trade prevention)
     fn find_best_buy(
-        buy_orders: &[Order; 10],
+        buy_orders: &[Order; 25],
         buy_count: u8,
-        buy_filled: &[bool; 10],
+        buy_filled: &[bool; 25],
         excluded_trader_id: u128,
     ) -> (u8, u64) {
         let mut best_idx = 255u8; // sentinel value meaning "not found"
         let mut best_price = 0u64;
         let mut best_timestamp = u64::MAX;
 
-        for i in 0..10 {
+        for i in 0..25 {
             let is_not_self_trade = buy_orders[i as usize].trader_id != excluded_trader_id;
             let is_available = i < buy_count &&
                              !buy_filled[i as usize] &&
@@ -281,10 +296,10 @@ mod circuits {
     }
 
     /// Helper function to remove filled orders and compact the order arrays
-    fn compact_orders(book: &mut OrderBook, buy_filled: &[bool; 10], sell_filled: &[bool; 10]) {
+    fn compact_orders(book: &mut OrderBook, buy_filled: &[bool; 25], sell_filled: &[bool; 25]) {
         // Compact buy orders - remove filled orders and shift remaining ones
         let mut write_idx = 0u8;
-        for read_idx in 0..10 {
+        for read_idx in 0..25 {
             let should_keep = read_idx < book.buy_count &&
                              !buy_filled[read_idx as usize] &&
                              book.buy_orders[read_idx as usize].quantity > 0;
@@ -300,7 +315,7 @@ mod circuits {
 
         // Compact sell orders - remove filled orders and shift remaining ones
         write_idx = 0;
-        for read_idx in 0..10 {
+        for read_idx in 0..25 {
             let should_keep = read_idx < book.sell_count &&
                              !sell_filled[read_idx as usize] &&
                              book.sell_orders[read_idx as usize].quantity > 0;
@@ -325,13 +340,13 @@ mod circuits {
         let mut trade_count = 0u8;
 
         // Track which orders have been fully filled
-        let mut buy_filled = [false; 10];
-        let mut sell_filled = [false; 10];
+        let mut buy_filled = [false; 25];
+        let mut sell_filled = [false; 25];
 
         // PHASE 1: Process MARKET ORDERS with best-price priority
         // Market buys match with LOWEST priced sells first
         // Use fixed iteration count instead of while loop (MPC constraint)
-        for buy_idx in 0..10 {
+        for buy_idx in 0..25 {
             let should_process = buy_idx < book.buy_count && trade_count < 5;
 
             if should_process {
@@ -341,7 +356,7 @@ mod circuits {
 
                 if is_market && is_active {
                     // Try to match up to 10 times (allows partial fills across multiple sells)
-                    for _match_attempt in 0..10 {
+                    for _match_attempt in 0..25 {
                         let can_continue = buy_order.quantity > 0 && trade_count < 5;
 
                         if can_continue {
@@ -398,7 +413,7 @@ mod circuits {
         }
 
         // Market sells match with HIGHEST priced buys first
-        for sell_idx in 0..10 {
+        for sell_idx in 0..25 {
             let should_process = sell_idx < book.sell_count && trade_count < 5;
 
             if should_process {
@@ -408,7 +423,7 @@ mod circuits {
 
                 if is_market && is_active {
                     // Try to match up to 10 times (allows partial fills across multiple buys)
-                    for _match_attempt in 0..10 {
+                    for _match_attempt in 0..25 {
                         let can_continue = sell_order.quantity > 0 && trade_count < 5;
 
                         if can_continue {
@@ -466,7 +481,7 @@ mod circuits {
 
         // PHASE 2: Process LIMIT ORDERS with best-price priority
         // Limit orders only match if prices cross (buy >= sell)
-        for buy_idx in 0..10 {
+        for buy_idx in 0..25 {
             let should_process_buy = buy_idx < book.buy_count && trade_count < 5;
 
             if should_process_buy {
@@ -477,7 +492,7 @@ mod circuits {
                 // Only process LIMIT orders (market orders already matched in Phase 1)
                 if is_limit && buy_is_active {
                     // Try to match up to 10 times (allows matching across multiple sells)
-                    for _match_attempt in 0..10 {
+                    for _match_attempt in 0..25 {
                         let can_continue = buy_order.quantity > 0 && trade_count < 5;
 
                         if can_continue {
@@ -485,7 +500,7 @@ mod circuits {
                             let mut best_sell_idx = 255u8;
                             let mut best_price = u64::MAX;
 
-                            for i in 0..10 {
+                            for i in 0..25 {
                                 let is_not_self_trade = book.sell_orders[i as usize].trader_id != buy_order.trader_id;
                                 let is_available = i < book.sell_count &&
                                                  !sell_filled[i as usize] &&

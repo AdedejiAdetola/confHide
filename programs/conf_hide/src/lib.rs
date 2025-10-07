@@ -109,6 +109,7 @@ pub mod conf_hide {
         encrypted_price: [u8; 32],
         encrypted_quantity: [u8; 32],
         encrypted_is_buy: [u8; 32],
+        encrypted_order_type: [u8; 32],
         encrypted_trader_id: [u8; 32],
     ) -> Result<()> {
         // Validate trading pair ID matches the account
@@ -168,6 +169,7 @@ pub mod conf_hide {
             Argument::EncryptedU64(encrypted_price),
             Argument::EncryptedU64(encrypted_quantity),
             Argument::EncryptedBool(encrypted_is_buy),
+            Argument::EncryptedBool(encrypted_order_type),
             Argument::EncryptedU128(encrypted_trader_id),
             Argument::PlaintextU64(timestamp),
             // Current order book

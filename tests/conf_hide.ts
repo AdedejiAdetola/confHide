@@ -281,6 +281,7 @@ describe("ConfHide - Privacy Trading Platform", () => {
     const buyPrice = new anchor.BN(100_000_000); // 100 USDC
     const buyQuantity = new anchor.BN(10_000_000_000); // 10 tokens
     const isBuy = true;
+    const isLimitOrder = true; // true = limit order, false = market order
 
     const buySharedSecret = x25519.getSharedSecret(buyPrivateKey, mxePublicKey);
     const buyCipher = new RescueCipher(buySharedSecret);
@@ -289,6 +290,7 @@ describe("ConfHide - Privacy Trading Platform", () => {
       BigInt(buyPrice.toString()),
       BigInt(buyQuantity.toString()),
       BigInt(isBuy ? 1 : 0),
+      BigInt(isLimitOrder ? 1 : 0),
       BigInt(new anchor.BN(payer.publicKey.toBuffer()).shln(96).toString()),
     ];
     const ciphertext = buyCipher.encrypt(plaintext, buyClientNonce);
@@ -304,7 +306,8 @@ describe("ConfHide - Privacy Trading Platform", () => {
         Array.from(ciphertext[0]),
         Array.from(ciphertext[1]),
         Array.from(ciphertext[2]),
-        Array.from(ciphertext[3])
+        Array.from(ciphertext[3]),
+        Array.from(ciphertext[4])
       )
       .accountsPartial({
         tradingPair: tradingPairPDA,
@@ -351,6 +354,7 @@ describe("ConfHide - Privacy Trading Platform", () => {
     const sellPrice = new anchor.BN(95_000_000); // 95 USDC
     const sellQuantity = new anchor.BN(5_000_000_000); // 5 tokens
     const isSell = false;
+    const isLimitOrder = true; // true = limit order, false = market order
 
     const sellSharedSecret = x25519.getSharedSecret(sellPrivateKey, mxePublicKey);
     const sellCipher = new RescueCipher(sellSharedSecret);
@@ -359,6 +363,7 @@ describe("ConfHide - Privacy Trading Platform", () => {
       BigInt(sellPrice.toString()),
       BigInt(sellQuantity.toString()),
       BigInt(isSell ? 1 : 0),
+      BigInt(isLimitOrder ? 1 : 0),
       BigInt(new anchor.BN(payer.publicKey.toBuffer()).shln(96).toString()),
     ];
     const sellCiphertext = sellCipher.encrypt(sellPlaintext, sellClientNonce);
@@ -374,7 +379,8 @@ describe("ConfHide - Privacy Trading Platform", () => {
         Array.from(sellCiphertext[0]),
         Array.from(sellCiphertext[1]),
         Array.from(sellCiphertext[2]),
-        Array.from(sellCiphertext[3])
+        Array.from(sellCiphertext[3]),
+        Array.from(sellCiphertext[4])
       )
       .accountsPartial({
         tradingPair: tradingPairPDA,
